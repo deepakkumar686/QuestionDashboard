@@ -971,6 +971,7 @@ for key, default in [
     ('show_quotes_page', False),  # Flag to show Quotes page
     ('quotes_ids_input', ''),     # Store the Quotes input
     ('quotes_output', ''),        # Store the Quotes output
+    ('quotes_show_equivalence', False),  # Flag to show equivalence SQL
 ]:
     if key not in st.session_state:
         st.session_state[key] = default
@@ -4327,6 +4328,10 @@ elif st.session_state.get('show_quotes_page', False):
             show_sql = st.session_state.get('quotes_show_sql', False)
             if st.button("🛠️ ShowSQL", key="quotes_show_sql_btn", use_container_width=True):
                 st.session_state['quotes_show_sql'] = not show_sql
+        with col_out3:
+            show_equivalence = st.session_state.get('quotes_show_equivalence', False)
+            if st.button("🔗 ShowEquivalence", key="quotes_show_equivalence_btn", use_container_width=True):
+                st.session_state['quotes_show_equivalence'] = not show_equivalence
         st.info("Use the copy icon in the code box to copy the output.")
         # Show SQL JSON if toggled
         if st.session_state.get('quotes_show_sql', False):
@@ -4340,6 +4345,26 @@ elif st.session_state.get('show_quotes_page', False):
             }
             import json
             st.text_area("SQL Update JSON", value=json.dumps(sql_json, indent=4), height=180, key="quotes_sql_textarea")
+        # Show Equivalence SQL if toggled
+        if st.session_state.get('quotes_show_equivalence', False):
+            # Parse the question IDs from the output
+            import re
+            question_ids = re.findall(r"'([^']+)'", st.session_state.quotes_output)
+            # Create a single INSERT statement with all question IDs
+            values_clause = ", ".join([f"(uuid(), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, '{question_id}', 'math_equivalence', 'full')" for question_id in question_ids])
+            equivalence_sql = f"INSERT INTO alphacoachbot.content_gen_generated_content_attributes (`id`, `created_on`, `last_modified_on`, `generated_content_id`, `attribute_name`, `attribute_value`) VALUES {values_clause};"
+            
+            # Create the lambda JSON format
+            equivalence_json = {
+                "content_ids": [],
+                "update_type": "sql_update",
+                "content_type_id": "",
+                "max_workers": 1,
+                "dry_run": False,
+                "sql_statement": equivalence_sql
+            }
+            import json
+            st.text_area("Equivalence Update JSON", value=json.dumps(equivalence_json, indent=4), height=200, key="quotes_equivalence_textarea")
     st.markdown("---")
     st.markdown("""
     **How to use:**\n
