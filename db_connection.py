@@ -1416,3 +1416,91 @@ def update_target_data(standard_external_id, content_type_id, target_quantity=No
     except Exception as e:
         print(f"Error updating target data: {str(e)}")
         return 0
+
+def fetch_lo_based_data(standard_external_id):
+    """Fetch LO Based data for a given standard external ID."""
+    try:
+        conn = connect_to_db()
+        cursor = conn.cursor(dictionary=True)
+        
+        query = """
+        SELECT gea_lo.id, gea_lo.value, COUNT(ggc.id) as content_count
+        FROM standards AS s
+        JOIN content_gen_standard_attribute_mappings AS gsam ON s.id=gsam.standard_id
+        JOIN content_gen_extended_attributes AS gea_lo ON gea_lo.id=gsam.attribute_id AND gea_lo.type_id='00c04bb1-90a4-11ee-8829-0eb28d3c3f3f' AND gea_lo.use_in_content_generation=true
+        LEFT OUTER JOIN content_gen_content_attribute_mappings AS gcam ON gea_lo.id=gcam.attribute_id
+        LEFT OUTER JOIN content_gen_generated_content AS ggc ON ggc.id=gcam.generated_content_id
+        LEFT OUTER JOIN content_gen_content_generator_configs AS gcgc ON gcgc.id=ggc.content_generator_config_id
+        WHERE 
+             s.external_id = %s
+         AND (ggc.status='active' or ggc.id IS NULL)
+         AND s.is_active=true
+         GROUP BY gea_lo.value 
+         ORDER BY ggc.created_on DESC
+        """
+        
+        cursor.execute(query, (standard_external_id,))
+        rows = cursor.fetchall()
+        
+        cursor.close()
+        conn.close()
+        
+        return rows
+    except Exception as e:
+        print(f"Error fetching LO based data: {str(e)}")
+        return []
+
+def fetch_inactive_lo_data(standard_external_id):
+    """Fetch inactive LO data for a given standard external ID."""
+    try:
+        conn = connect_to_db()
+        cursor = conn.cursor(dictionary=True)
+        
+        query = """
+        SELECT gea_lo.id, gea_lo.value, gea_lo.use_in_content_generation
+        FROM content_gen_extended_attributes gea_lo
+        WHERE gea_lo.id IN (
+            SELECT attribute_id FROM content_gen_standard_attribute_mappings
+            WHERE standard_id IN (
+                SELECT id FROM standards WHERE external_id = %s
+            )
+        )
+        AND gea_lo.use_in_content_generation = 0
+        AND gea_lo.type_id = '00c04bb1-90a4-11ee-8829-0eb28d3c3f3f'
+        ORDER BY gea_lo.value
+        """
+        
+        cursor.execute(query, (standard_external_id,))
+        rows = cursor.fetchall()
+        
+        cursor.close()
+        conn.close()
+        
+        return rows
+    except Exception as e:
+        print(f"Error fetching inactive LO data: {str(e)}")
+        return []
+
+def update_lo_status(lo_id, use_in_content_generation):
+    """Update LO status (active/inactive) by ID."""
+    try:
+        conn = connect_to_db()
+        cursor = conn.cursor()
+        
+        query = """
+        UPDATE content_gen_extended_attributes
+        SET use_in_content_generation = %s
+        WHERE id = %s
+        """
+        
+        cursor.execute(query, (use_in_content_generation, lo_id))
+        rows_affected = cursor.rowcount
+        
+        conn.commit()
+        cursor.close()
+        conn.close()
+        
+        return rows_affected
+    except Exception as e:
+        print(f"Error updating LO status: {str(e)}")
+        return 0
