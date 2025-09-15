@@ -1,7 +1,7 @@
 # app.py
 import streamlit as st
 import json
-from db_connection import fetch_all_questions, fetch_difficulty_stats, fetch_standard_attributes, fetch_external_ids_by_question_type, fetch_question_difficulties, fetch_questions_by_ids, get_question_type_for_id, fetch_difficulties_by_question_ids, deactivate_questions_by_ids, fetch_difficulty_table_summary, fetch_standard_details_by_external_id, update_nsb_hard_override, update_sb_hard_override, fetch_multiple_standard_details, fetch_question_status_by_ids, activate_questions_by_ids, update_mcq_nsb_easy_override, update_mcq_nsb_medium_override, update_mcq_nsb_hard_override, update_mcq_nsb_remove_override, update_mcq_sb_easy_override, update_mcq_sb_medium_override, update_mcq_sb_hard_override, update_mcq_sb_remove_override, fetch_questions_by_standard_name_and_type, update_nsb_medium_override, update_sb_medium_override, fetch_question_content_by_id, update_question_content_by_id, fetch_standard_attributes_by_type, update_standard_attribute_value, update_standard_attribute_properties, fetch_questions_by_standard_and_config, fetch_questions_by_ids_direct, fetch_target_data, update_target_data
+from db_connection import fetch_all_questions, fetch_difficulty_stats, fetch_standard_attributes, fetch_external_ids_by_question_type, fetch_question_difficulties, fetch_questions_by_ids, get_question_type_for_id, fetch_difficulties_by_question_ids, deactivate_questions_by_ids, fetch_difficulty_table_summary, fetch_standard_details_by_external_id, update_nsb_hard_override, update_sb_hard_override, fetch_multiple_standard_details, fetch_question_status_by_ids, activate_questions_by_ids, update_mcq_nsb_easy_override, update_mcq_nsb_medium_override, update_mcq_nsb_hard_override, update_mcq_nsb_remove_override, update_mcq_sb_easy_override, update_mcq_sb_medium_override, update_mcq_sb_hard_override, update_mcq_sb_remove_override, fetch_questions_by_standard_name_and_type, update_nsb_medium_override, update_sb_medium_override, fetch_question_content_by_id, update_question_content_by_id, fetch_standard_attributes_by_type, update_standard_attribute_value, update_standard_attribute_properties, fetch_questions_by_standard_and_config, fetch_questions_by_ids_direct, fetch_target_data, update_target_data, fetch_lo_based_data, fetch_inactive_lo_data, update_lo_status
 import random
 import io
 import openai
@@ -883,6 +883,14 @@ def get_questions_by_ids_direct(question_ids):
 def get_target_data(standard_external_id, content_type_id):
     return fetch_target_data(standard_external_id, content_type_id)
 
+@st.cache_data(show_spinner=True)
+def get_lo_based_data(standard_external_id):
+    return fetch_lo_based_data(standard_external_id)
+
+@st.cache_data(show_spinner=True)
+def get_inactive_lo_data(standard_external_id):
+    return fetch_inactive_lo_data(standard_external_id)
+
 # --- Session state initialization ---
 for key, default in [
     ('questions', None),
@@ -933,11 +941,11 @@ for key, default in [
     ('langfuse_prompts', []),  # Store the fetched prompts from Langfuse
     ('prompt_search_query', ''),  # Store the search query for prompts
     ('selected_prompt_data', None),  # Store the selected prompt data
-    ('show_find_unique_page', False),  # Flag to show find unique page
-    ('find_unique_question_type', None),  # Store the selected question type for find unique
-    ('find_unique_standard_name', ''),  # Store the standard name for find unique
-    ('find_unique_results', None),  # Store the find unique analysis results
-    ('find_unique_questions_data', None),  # Store the questions data for find unique
+    ('show_lo_based_page', False),  # Flag to show LO Based page
+    ('lo_based_standard_id', ''),  # Store the standard ID for LO Based
+    ('lo_based_results', None),  # Store the LO Based results
+    ('show_inactive_lo', False),  # Flag to show inactive LOs
+    ('inactive_lo_results', None),  # Store the inactive LO results
     ('show_edit_question_page', False),  # Flag to show edit question page
     ('edit_question_ids_input', ''),  # Store the edit question IDs input
     ('edit_question_ids_list', []),  # Store the parsed question IDs list
@@ -994,10 +1002,10 @@ QUESTION_TYPES = [
 ]
 
 # --- Main Page ---
-if not st.session_state.show_validation and not st.session_state.show_standard_details and not st.session_state.show_gap_analysis and not st.session_state.show_placeholder_override and not st.session_state.show_bulk_analysis and not st.session_state.show_deactivate_page and not st.session_state.show_view_errors_page and not st.session_state.show_prompts_page and not st.session_state.show_find_unique_page and not st.session_state.show_edit_question_page and not st.session_state.show_edit_lo_page and not st.session_state.show_custom_prompt_page and not st.session_state.show_target_page and not st.session_state.get('show_viewqs_page', False) and not st.session_state.get('show_quotes_page', False):
+if not st.session_state.show_validation and not st.session_state.show_standard_details and not st.session_state.show_gap_analysis and not st.session_state.show_placeholder_override and not st.session_state.show_bulk_analysis and not st.session_state.show_deactivate_page and not st.session_state.show_view_errors_page and not st.session_state.show_prompts_page and not st.session_state.show_lo_based_page and not st.session_state.show_edit_question_page and not st.session_state.show_edit_lo_page and not st.session_state.show_custom_prompt_page and not st.session_state.show_target_page and not st.session_state.get('show_viewqs_page', False) and not st.session_state.get('show_quotes_page', False):
     st.title("🧠 Question Validator Dashboard")
     
-    # Clear Cache, Gap Analysis, Placeholder Override, Deactivate, ViewErrors, Prompts, FindUnique, EditQuestion, Edit_LO, and CustomPrompt Buttons
+    # Clear Cache, Gap Analysis, Placeholder Override, Deactivate, ViewErrors, Prompts, LO Based, EditQuestion, Edit_LO, and CustomPrompt Buttons
     col1, col2, col3, col4, col5, col6, col7, col8, col9, col10 = st.columns(10)
     with col1:
         if st.button("🗑️ Clear Cache", key="clear_cache_btn", type="secondary", use_container_width=True):
@@ -1035,12 +1043,10 @@ if not st.session_state.show_validation and not st.session_state.show_standard_d
             st.session_state.target_edited_data = {}
             st.rerun()
     with col6:
-        if st.button("🔍 FindUnique", key="find_unique_btn", type="secondary", use_container_width=True):
-            st.session_state.show_find_unique_page = True
-            st.session_state.find_unique_question_type = None
-            st.session_state.find_unique_standard_name = ''
-            st.session_state.find_unique_results = None
-            st.session_state.find_unique_questions_data = None
+        if st.button("📊 LO Based", key="lo_based_btn", type="secondary", use_container_width=True):
+            st.session_state.show_lo_based_page = True
+            st.session_state.lo_based_standard_id = ''
+            st.session_state.lo_based_results = None
             st.rerun()
     with col7:
         if st.button("✏️ EditQuestion", key="edit_question_btn", type="secondary", use_container_width=True):
@@ -1130,7 +1136,7 @@ if not st.session_state.show_validation and not st.session_state.show_standard_d
                     'bulk_analysis_input', 'show_deactivate_page', 'deactivate_ids_input', 'deactivate_result',
                     'show_view_errors_page', 'view_errors_ids_input', 'view_errors_question_status', 'view_errors_selected_ids',
                     'show_prompts_page', 'langfuse_prompts', 'prompt_search_query', 'selected_prompt_data',
-                    'show_find_unique_page', 'find_unique_question_type', 'find_unique_standard_name', 'find_unique_results', 'find_unique_questions_data',
+                    'show_lo_based_page', 'lo_based_standard_id', 'lo_based_results', 'show_inactive_lo', 'inactive_lo_results',
                     'show_edit_question_page', 'edit_question_ids_input', 'edit_question_ids_list', 'edit_question_selected_id', 'edit_question_content', 'edit_question_edited_content', 'edit_question_update_status',
                     'show_edit_lo_page', 'edit_lo_standard_name', 'edit_lo_selected_type', 'edit_lo_attributes_data', 'edit_lo_edited_data', 'edit_lo_update_status',
                     'show_custom_prompt_page', 'custom_prompt_standard_name', 'custom_prompt_config_id', 'custom_prompt_question_ids_input', 'custom_prompt_input_mode', 'custom_prompt_questions_data', 'custom_prompt_text', 'custom_prompt_results', 'custom_prompt_identified_ids', 'custom_prompt_saved_prompts', 'custom_prompt_selected_saved',
@@ -2715,206 +2721,220 @@ elif st.session_state.show_view_errors_page:
     **Note:** The deactivation/activation action cannot be undone. Make sure you have reviewed the questions before performing the action.
     """)
 
-# --- FindUnique Page ---
-elif st.session_state.show_find_unique_page:
-    st.title("🔍 Find Unique Questions")
+# --- LO Based Page ---
+elif st.session_state.show_lo_based_page:
+    st.title("📊 LO Based Analysis")
     
     # Home button
-    if st.button("🏠 Home", key="home_btn_find_unique"):
-        st.session_state.show_find_unique_page = False
-        st.session_state.find_unique_question_type = None
-        st.session_state.find_unique_standard_name = ''
-        st.session_state.find_unique_results = None
-        st.session_state.find_unique_questions_data = None
+    if st.button("🏠 Home", key="home_btn_lo_based"):
+        st.session_state.show_lo_based_page = False
+        st.session_state.lo_based_standard_id = ''
+        st.session_state.lo_based_results = None
         st.rerun()
     
-    # Step 1: Question Type Selection
-    if not st.session_state.find_unique_question_type:
-        st.subheader("Step 1: Select Question Type")
-        st.markdown("Choose the type of question you want to analyze:")
-        
-        # Question type buttons
-        col1, col2, col3, col4 = st.columns(4)
-        
-        with col1:
-            if st.button("MCQ", key="find_unique_mcq_btn", use_container_width=True):
-                st.session_state.find_unique_question_type = "MCQ"
-                st.rerun()
-        
-        with col2:
-            if st.button("Multi Select Question", key="find_unique_multiselect_btn", use_container_width=True):
-                st.session_state.find_unique_question_type = "Multi Select Question"
-                st.rerun()
-        
-        with col3:
-            if st.button("Text Entry Question", key="find_unique_text_entry_btn", use_container_width=True):
-                st.session_state.find_unique_question_type = "Text Entry Question"
-                st.rerun()
-        
-        with col4:
-            if st.button("Drag and Drop Question", key="find_unique_drag_drop_btn", use_container_width=True):
-                st.session_state.find_unique_question_type = "Drag and Drop Question"
-                st.rerun()
+    # Standard ID Input
+    st.subheader("Enter Standard ID")
+    st.markdown("Enter the standard external ID to analyze LO (Learning Objective) based data:")
     
-    # Step 2: Standard Name Input
-    elif st.session_state.find_unique_question_type and not st.session_state.find_unique_standard_name:
-        st.subheader(f"Step 2: Enter Standard Name for {st.session_state.find_unique_question_type}")
-        st.markdown("Enter the standard external ID (e.g., CCSS.MATH.CONTENT.4.G.A.3+1):")
-        
-        col1, col2 = st.columns([4, 1])
-        with col1:
-            standard_name_input = st.text_input(
-                "Standard External ID",
-                placeholder="e.g., CCSS.MATH.CONTENT.4.G.A.3+1",
-                key="find_unique_standard_input"
-            )
-        with col2:
-            st.write("")  # Add some spacing to align with text input
-            if st.button("FindUnique IDs", key="find_unique_submit_btn", use_container_width=True):
-                if standard_name_input:
-                    try:
-                        # Fetch questions for the standard and question type
-                        questions_data = get_questions_by_standard_name_and_type(standard_name_input, st.session_state.find_unique_question_type)
-                        
-                        # Extract only the question field from content JSON
-                        reduced_questions = []
-                        for q in questions_data:
-                            try:
-                                content_json = json.loads(q['content'])
-                                question_text = content_json.get('question', '').strip()
-                                if question_text:
-                                    reduced_questions.append({
-                                        'generated_content_id': q['generated_content_id'],
-                                        'question': question_text
-                                    })
-                            except Exception as e:
-                                continue
-                        
-                        if reduced_questions:
-                            st.session_state.find_unique_standard_name = standard_name_input
-                            st.session_state.find_unique_questions_data = reduced_questions
-                            st.rerun()
-                        else:
-                            st.error("No valid questions found for the provided standard and question type")
-                    except Exception as e:
-                        st.error(f"Error fetching questions: {str(e)}")
-                else:
-                    st.error("Please enter a standard external ID")
-    
-    # Step 3: Analysis Results
-    elif st.session_state.find_unique_questions_data:
-        st.subheader(f"Step 3: Analysis Results for {st.session_state.find_unique_question_type}")
-        st.markdown(f"**Standard:** {st.session_state.find_unique_standard_name}")
-        
-        # Show total questions found
-        total_questions = len(st.session_state.find_unique_questions_data)
-        st.info(f"**Total Questions Found:** {total_questions}")
-        
-        # Run analysis if not already done
-        if not st.session_state.find_unique_results:
-            with st.spinner("Analyzing duplicates..."):
-                st.session_state.find_unique_results = analyze_duplicates_with_prompt(st.session_state.find_unique_questions_data)
-        
-        # Display results
-        if st.session_state.find_unique_results:
-            results = st.session_state.find_unique_results
-            
-            if 'error' in results:
-                st.error(results['error'])
+    col1, col2 = st.columns([4, 1])
+    with col1:
+        standard_id_input = st.text_input(
+            "Standard External ID",
+            placeholder="e.g., CCSS.MATH.CONTENT.6.SP.B.4+4",
+            value=st.session_state.lo_based_standard_id,
+            key="lo_based_standard_input"
+        )
+    with col2:
+        st.write("")  # Add some spacing to align with text input
+        if st.button("Analyze", key="lo_based_submit_btn", use_container_width=True):
+            if standard_id_input:
+                try:
+                    with st.spinner("Fetching LO Based data..."):
+                        results = get_lo_based_data(standard_id_input)
+                    
+                    if results:
+                        st.session_state.lo_based_standard_id = standard_id_input
+                        st.session_state.lo_based_results = results
+                        st.rerun()
+                    else:
+                        st.error("No LO Based data found for the provided standard ID")
+                except Exception as e:
+                    st.error(f"Error fetching LO Based data: {str(e)}")
             else:
-                # Summary metrics
-                col1, col2, col3 = st.columns(3)
+                st.error("Please enter a standard external ID")
+    
+    # Display Results
+    if st.session_state.lo_based_results:
+        st.markdown("---")
+        st.subheader(f"LO Based Results for: {st.session_state.lo_based_standard_id}")
+        
+        # Convert results to DataFrame for better display
+        import pandas as pd
+        
+        # Prepare data for display
+        display_data = []
+        for row in st.session_state.lo_based_results:
+            display_data.append({
+                'LO ID': row['id'],
+                'LO Value': row['value'],
+                'Content Count': row['content_count'] or 0
+            })
+        
+        if display_data:
+            df = pd.DataFrame(display_data)
+            
+            # Display summary metrics
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.metric("Total LOs", len(display_data))
+            with col2:
+                total_content = sum(row['Content Count'] for row in display_data)
+                st.metric("Total Content", total_content)
+            with col3:
+                avg_content = total_content / len(display_data) if display_data else 0
+                st.metric("Avg Content per LO", f"{avg_content:.1f}")
+            
+            # Display the table
+            st.markdown("---")
+            st.subheader("LO Based Data Table")
+            st.dataframe(df, use_container_width=True)
+            
+            # Deactivate Active LOs section
+            st.markdown("---")
+            st.subheader("Deactivate Active LOs")
+            st.markdown("Click the buttons below to deactivate specific active LOs:")
+            
+            for i, row in enumerate(st.session_state.lo_based_results):
+                col1, col2, col3 = st.columns([3, 1, 1])
                 with col1:
-                    st.metric("Total Questions", results['total_count'])
+                    st.write(f"**{row['value']}** (ID: {row['id']}) - Content Count: {row['content_count'] or 0}")
                 with col2:
-                    st.metric("Unique Questions", results['unique_count'])
+                    if st.button(f"❌ Deactivate", key=f"deactivate_lo_{row['id']}_btn", use_container_width=True):
+                        try:
+                            result = update_lo_status(row['id'], 0)  # Set to inactive
+                            if result > 0:
+                                st.success(f"✅ Successfully deactivated LO: {row['value']}")
+                                # Clear cache and refresh
+                                st.cache_data.clear()
+                                st.session_state.lo_based_results = None
+                                st.session_state.inactive_lo_results = None
+                                st.rerun()
+                            else:
+                                st.error(f"❌ Failed to deactivate LO: {row['value']}")
+                        except Exception as e:
+                            st.error(f"❌ Error deactivating LO: {str(e)}")
                 with col3:
-                    st.metric("Duplicates", results['duplicate_count'])
-                
-                # Display analysis text
-                st.markdown("---")
-                st.subheader("Analysis Details")
-                st.text_area(
-                    "Analysis Results:",
-                    value=results['analysis_text'],
-                    height=400,
-                    key="find_unique_analysis_display",
-                    disabled=True
-                )
-                
-                # Download buttons
-                st.markdown("---")
-                st.subheader("Download Results")
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    # Download unique IDs
-                    if results['unique_ids']:
-                        unique_ids_text = "\n".join(results['unique_ids'])
-                        st.download_button(
-                            label="📥 Download Unique IDs",
-                            data=unique_ids_text,
-                            file_name=f"unique_ids_{st.session_state.find_unique_standard_name.replace('.', '_').replace('+', '_')}.txt",
-                            mime="text/plain",
-                            key="download_unique_ids_btn"
-                        )
-                
-                with col2:
-                    # Download duplicate IDs
-                    if results['duplicate_ids']:
-                        duplicate_ids_text = "\n".join(results['duplicate_ids'])
-                        st.download_button(
-                            label="📥 Download Duplicate IDs",
-                            data=duplicate_ids_text,
-                            file_name=f"duplicate_ids_{st.session_state.find_unique_standard_name.replace('.', '_').replace('+', '_')}.txt",
-                            mime="text/plain",
-                            key="download_duplicate_ids_btn"
-                        )
-                
-                # Deactivate duplicates button
-                st.markdown("---")
-                st.subheader("Deactivate Duplicates")
-                
-                if results['duplicate_ids']:
-                    st.warning(f"Found {len(results['duplicate_ids'])} duplicate questions. You can deactivate them below.")
-                    
-                    col1, col2 = st.columns(2)
-                    
-                    with col1:
-                        if st.button("🚫 Deactivate All Duplicates", key="deactivate_duplicates_btn", use_container_width=True):
-                            try:
-                                with st.spinner("Deactivating duplicate questions..."):
-                                    result = deactivate_questions_by_ids(results['duplicate_ids'])
-                                
-                                if result > 0:
-                                    st.success(f"✅ Successfully deactivated {result} out of {len(results['duplicate_ids'])} duplicate questions!")
-                                    
-                                    # Update the results to reflect the deactivation
-                                    st.session_state.find_unique_results['duplicate_ids'] = []
-                                    st.session_state.find_unique_results['duplicate_count'] = 0
-                                    st.rerun()
-                                else:
-                                    st.warning("⚠️ No questions were deactivated. Please check the IDs.")
-                            except Exception as e:
-                                st.error(f"❌ Error deactivating questions: {str(e)}")
-                    
-                    with col2:
-                        if st.button("🔄 Rerun Analysis", key="rerun_find_unique_analysis_btn", use_container_width=True):
-                            st.session_state.find_unique_results = None
-                            st.rerun()
-                else:
-                    st.success("✅ No duplicate questions found!")
-                
-                # Go back home button
-                st.markdown("---")
-                if st.button("🏠 Go to Home", key="go_home_find_unique_btn", use_container_width=True):
-                    st.session_state.show_find_unique_page = False
-                    st.session_state.find_unique_question_type = None
-                    st.session_state.find_unique_standard_name = ''
-                    st.session_state.find_unique_results = None
-                    st.session_state.find_unique_questions_data = None
+                    if st.button(f"🔄 Refresh", key=f"refresh_active_lo_{row['id']}_btn", use_container_width=True):
+                        st.cache_data.clear()
+                        st.session_state.lo_based_results = None
+                        st.session_state.inactive_lo_results = None
+                        st.rerun()
+            
+            # Download button
+            st.markdown("---")
+            st.subheader("Download Results")
+            
+            # Convert to CSV
+            csv = df.to_csv(index=False)
+            st.download_button(
+                label="📥 Download as CSV",
+                data=csv,
+                file_name=f"lo_based_data_{st.session_state.lo_based_standard_id.replace('.', '_').replace('+', '_')}.csv",
+                mime="text/csv",
+                key="download_lo_based_csv_btn"
+            )
+            
+            # View Inactive LO button
+            st.markdown("---")
+            st.subheader("Inactive LOs")
+            
+            col1, col2 = st.columns([2, 1])
+            with col1:
+                if st.button("👁️ View Inactive LO", key="view_inactive_lo_btn", use_container_width=True):
+                    try:
+                        with st.spinner("Fetching inactive LOs..."):
+                            inactive_results = get_inactive_lo_data(st.session_state.lo_based_standard_id)
+                        st.session_state.show_inactive_lo = True
+                        st.session_state.inactive_lo_results = inactive_results
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error fetching inactive LOs: {str(e)}")
+            
+            with col2:
+                if st.button("🔄 Refresh Analysis", key="refresh_lo_analysis_btn", use_container_width=True):
+                    # Clear cache and refresh
+                    st.cache_data.clear()
+                    st.session_state.lo_based_results = None
+                    st.session_state.show_inactive_lo = False
+                    st.session_state.inactive_lo_results = None
                     st.rerun()
+        else:
+            st.info("No LO Based data available for this standard.")
+        
+        # Display Inactive LOs if available
+        if st.session_state.show_inactive_lo and st.session_state.inactive_lo_results:
+            st.markdown("---")
+            st.subheader("Inactive LOs")
+            
+            if st.session_state.inactive_lo_results:
+                # Prepare inactive data for display
+                inactive_display_data = []
+                for row in st.session_state.inactive_lo_results:
+                    inactive_display_data.append({
+                        'LO ID': row['id'],
+                        'LO Value': row['value'],
+                        'Status': 'Inactive' if row['use_in_content_generation'] == 0 else 'Active'
+                    })
+                
+                if inactive_display_data:
+                    inactive_df = pd.DataFrame(inactive_display_data)
+                    
+                    # Display inactive LOs table
+                    st.dataframe(inactive_df, use_container_width=True)
+                    
+                    # Toggle buttons for each inactive LO
+                    st.markdown("---")
+                    st.subheader("Activate LOs")
+                    
+                    for i, row in enumerate(st.session_state.inactive_lo_results):
+                        col1, col2, col3 = st.columns([3, 1, 1])
+                        with col1:
+                            st.write(f"**{row['value']}** (ID: {row['id']})")
+                        with col2:
+                            if st.button(f"✅ Activate", key=f"activate_lo_{row['id']}_btn", use_container_width=True):
+                                try:
+                                    result = update_lo_status(row['id'], 1)  # Set to active
+                                    if result > 0:
+                                        st.success(f"✅ Successfully activated LO: {row['value']}")
+                                        # Clear cache and refresh
+                                        st.cache_data.clear()
+                                        st.session_state.lo_based_results = None
+                                        st.session_state.inactive_lo_results = None
+                                        st.rerun()
+                                    else:
+                                        st.error(f"❌ Failed to activate LO: {row['value']}")
+                                except Exception as e:
+                                    st.error(f"❌ Error activating LO: {str(e)}")
+                        with col3:
+                            if st.button(f"🔄 Refresh", key=f"refresh_lo_{row['id']}_btn", use_container_width=True):
+                                st.cache_data.clear()
+                                st.session_state.lo_based_results = None
+                                st.session_state.inactive_lo_results = None
+                                st.rerun()
+                else:
+                    st.info("No inactive LOs found for this standard.")
+            else:
+                st.info("No inactive LOs found for this standard.")
+        
+        # Go back home button
+        st.markdown("---")
+        if st.button("🏠 Go to Home", key="go_home_lo_based_btn", use_container_width=True):
+            st.session_state.show_lo_based_page = False
+            st.session_state.lo_based_standard_id = ''
+            st.session_state.lo_based_results = None
+            st.session_state.show_inactive_lo = False
+            st.session_state.inactive_lo_results = None
+            st.rerun()
 
 # --- EditQuestion Page ---
 elif st.session_state.show_edit_question_page:
